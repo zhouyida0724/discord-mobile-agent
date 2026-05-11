@@ -480,7 +480,7 @@ class BotWorkerTests(unittest.TestCase):
 
             asyncio.run(run_test())
 
-    def test_dm_uses_codex_worker_before_tmux_bridge_when_enabled(self):
+    def test_dm_uses_codex_worker_with_active_overrides(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             project = Path(tmpdir) / "project-a"
             project.mkdir()
@@ -489,11 +489,6 @@ class BotWorkerTests(unittest.TestCase):
                 allowed_user_ids=[123],
                 codex_worker=core.CodexWorkerConfig(enabled=True),
                 codex_commands=_codex_commands_config(tmpdir),
-                codex_bridge=core.CodexBridgeConfig(
-                    enabled=True,
-                    target_tmux_pane="%0",
-                    dm_plain_text_to_codex=True,
-                ),
             )
             client = bot.MobileAgentBot(config)
             commands.write_active_worker_settings(
@@ -521,16 +516,35 @@ class BotWorkerTests(unittest.TestCase):
             async def run_test():
                 message = FakeMessage("worker please")
                 client.codex_worker = FakeWorker()
-                with patch.object(core, "send_to_codex_tmux") as tmux_send:
-                    await client.on_message(message)
 
-                tmux_send.assert_not_called()
+                await client.on_message(message)
+
                 self.assertEqual(client.codex_worker.model_override, "gpt-5.4")
                 self.assertEqual(client.codex_worker.reasoning_override, "high")
                 self.assertEqual(client.codex_worker.cwd_override, str(project))
                 self.assertEqual(message.channel.sent, ["worker reply"])
                 self.assertEqual(message.channel.typing_entries, 1)
                 self.assertEqual(message.channel.typing_exits, 1)
+
+            asyncio.run(run_test())
+
+    def test_dm_with_worker_disabled_returns_clear_error_without_fallback(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            config = core.BotConfig(
+                discord_token="x",
+                allowed_user_ids=[123],
+                codex_worker=core.CodexWorkerConfig(enabled=False),
+                codex_commands=_codex_commands_config(tmpdir),
+            )
+            client = bot.MobileAgentBot(config)
+
+            async def run_test():
+                message = FakeMessage("ordinary worker request")
+
+                await client.on_message(message)
+
+                self.assertEqual(message.channel.sent, ["Codex worker is disabled. Enable codex_worker.enabled in config."])
+                self.assertEqual(message.channel.typing_entries, 0)
 
             asyncio.run(run_test())
 

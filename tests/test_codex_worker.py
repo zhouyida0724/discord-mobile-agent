@@ -210,7 +210,6 @@ class CodexWorkerTests(unittest.TestCase):
             self.assertEqual(calls[0][:3], ["codex", "exec", "resume"])
             self.assertEqual(calls[0][3], "session-abc")
             self.assertNotIn("--last", calls[0])
-            self.assertNotIn("tmux", calls[0])
             self.assertEqual(calls[0][-1], "-")
 
     def test_corrupt_state_file_is_ignored_and_replaced_by_new_session(self):

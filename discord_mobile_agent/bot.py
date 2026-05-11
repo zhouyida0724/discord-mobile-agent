@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import logging
 import platform
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,9 +12,6 @@ from . import commands
 from . import core
 from . import codex_worker
 from . import interactions
-
-LOGGER = logging.getLogger(__name__)
-
 
 @dataclass
 class ActiveWorkerJob:
@@ -42,25 +38,11 @@ class MobileAgentBot(discord.Client):
 
     async def setup_hook(self) -> None:
         register_commands(self)
-        if not self.config.codex_worker.enabled:
-            await self._ensure_codex_pipe_log()
         if self.config.guild_id:
             guild = discord.Object(id=self.config.guild_id)
             self.tree.copy_global_to(guild=guild)
             await self.tree.sync(guild=guild)
         await self.tree.sync()
-
-    async def _ensure_codex_pipe_log(self) -> core.CommandResult | None:
-        bridge = self.config.codex_bridge
-        if not bridge.enabled:
-            return None
-        result = await asyncio.to_thread(
-            core.ensure_codex_pipe_log,
-            target_tmux_pane=bridge.target_tmux_pane,
-        )
-        if not result.ok:
-            LOGGER.warning("failed to enable Codex pipe log: %s", result.output_text())
-        return result
 
     async def on_message(self, message: discord.Message) -> None:
         if message.author.bot:
@@ -301,38 +283,7 @@ class MobileAgentBot(discord.Client):
             await message.channel.send(f"Codex worker failed for run {result.run_id}: {detail}")
             return
 
-        bridge = self.config.codex_bridge
-        if not bridge.enabled or not bridge.dm_plain_text_to_codex:
-            await message.channel.send("Codex bridge is disabled.")
-            return
-
-        pipe_result = await self._ensure_codex_pipe_log()
-        if pipe_result is not None and not pipe_result.ok:
-            await message.channel.send(f"Codex bridge pipe setup failed: {pipe_result.output_text()}")
-            return
-        log_path = core.default_codex_pipe_log_path()
-        offset = await asyncio.to_thread(
-            core.codex_pipe_log_offset,
-            log_path,
-        )
-        send_result = await asyncio.to_thread(
-            core.send_to_codex_tmux,
-            message.content,
-            target_tmux_pane=bridge.target_tmux_pane,
-            submit_key=bridge.submit_key,
-        )
-        if not send_result.ok:
-            await message.channel.send(f"Codex bridge send failed: {send_result.message}")
-            return
-
-        async with message.channel.typing():
-            capture = await wait_for_codex_stream_reply(
-                log_path,
-                offset=offset,
-                sent_text=message.content,
-            )
-        for chunk in core.split_for_discord(capture):
-            await message.channel.send(chunk)
+        await message.channel.send("Codex worker is disabled. Enable codex_worker.enabled in config.")
 
     @staticmethod
     def _active_job_key(user_id: int, channel_id: int) -> tuple[int, int]:
@@ -346,73 +297,6 @@ class MobileAgentBot(discord.Client):
         if self.codex_worker is not None:
             self.codex_worker.cancel_current()
         return True
-
-
-async def wait_for_codex_stream_reply(
-    log_path: Path,
-    *,
-    offset: int,
-    sent_text: str = "",
-    wait_seconds: int = 60,
-    poll_seconds: int = 2,
-    stable_seconds: int = 4,
-) -> str:
-    last_reply = ""
-    stable_for = 0
-    deadline = asyncio.get_running_loop().time() + wait_seconds
-
-    while asyncio.get_running_loop().time() < deadline:
-        await asyncio.sleep(poll_seconds)
-        stream = await asyncio.to_thread(core.read_codex_pipe_log_since, log_path, offset)
-        reply = core.format_codex_stream_reply(stream, sent_text=sent_text, limit=None)
-        if reply and reply == last_reply:
-            stable_for += poll_seconds
-        else:
-            last_reply = reply
-            stable_for = 0
-        if last_reply and stable_for >= stable_seconds:
-            return last_reply
-
-    if last_reply:
-        return last_reply
-    return core.format_codex_reply_timeout()
-
-
-async def wait_for_codex_reply_capture(
-    target_tmux_pane: str,
-    *,
-    baseline: str,
-    sent_text: str = "",
-    wait_seconds: int = 60,
-    poll_seconds: int = 2,
-    stable_seconds: int = 4,
-) -> str:
-    last_reply = ""
-    latest_capture = baseline
-    stable_for = 0
-    deadline = asyncio.get_running_loop().time() + wait_seconds
-
-    while asyncio.get_running_loop().time() < deadline:
-        await asyncio.sleep(poll_seconds)
-        current = await asyncio.to_thread(
-            core.capture_tmux_pane,
-            target_tmux_pane=target_tmux_pane,
-            lines=core.DEFAULT_CODEX_REPLY_CAPTURE_LINES,
-            max_lines=core.MAX_CODEX_REPLY_CAPTURE_LINES,
-        )
-        latest_capture = current
-        reply = core.format_codex_reply_capture(baseline, current, sent_text=sent_text)
-        if reply and reply == last_reply:
-            stable_for += poll_seconds
-        else:
-            last_reply = reply
-            stable_for = 0
-        if last_reply and stable_for >= stable_seconds:
-            return last_reply
-
-    if last_reply:
-        return last_reply
-    return core.format_codex_reply_timeout(latest_capture)
 
 
 async def _guard(interaction: discord.Interaction, config: core.BotConfig) -> bool:
@@ -437,50 +321,12 @@ def register_commands(client: MobileAgentBot) -> None:
         host = platform.node() or "unknown-host"
         await interaction.response.send_message(f"online host={host} latency={latency_ms}ms", ephemeral=True)
 
-    @client.tree.command(name="status", description="Show host, time, tailscale, and tmux summary.")
+    @client.tree.command(name="status", description="Show host, time, tailscale, and worker summary.")
     async def status(interaction: discord.Interaction) -> None:
         if not await _guard(interaction, client.config):
             return
         await interaction.response.defer(ephemeral=True, thinking=True)
         await interaction.followup.send(core.status_summary(client.config), ephemeral=True)
-
-    @client.tree.command(name="tmux", description="List tmux sessions only; does not attach or run commands.")
-    async def tmux(interaction: discord.Interaction) -> None:
-        if not await _guard(interaction, client.config):
-            return
-        await interaction.response.send_message(core.tmux_sessions(client.config), ephemeral=True)
-
-    @client.tree.command(name="ask", description="Append a request to the local ask queue.")
-    @app_commands.describe(text="Message to append to var/ask_queue.jsonl")
-    async def ask(interaction: discord.Interaction, text: str) -> None:
-        if not await _guard(interaction, client.config):
-            return
-        queue_path = core.default_var_dir() / "ask_queue.jsonl"
-        core.append_ask(
-            queue_path,
-            user_id=interaction.user.id,
-            user_name=str(interaction.user),
-            channel_id=interaction.channel_id or 0,
-            text=text,
-        )
-        await interaction.response.send_message(f"Queued in {Path('var/ask_queue.jsonl')}", ephemeral=True)
-
-    @client.tree.command(name="screen", description="Capture recent lines from the configured Codex tmux pane.")
-    @app_commands.describe(lines="Recent tmux pane lines to capture; max 120.")
-    async def screen(interaction: discord.Interaction, lines: int = core.DEFAULT_REPLY_FALLBACK_LINES) -> None:
-        if not await _guard(interaction, client.config):
-            return
-        bridge = client.config.codex_bridge
-        if not bridge.enabled:
-            await interaction.response.send_message("Codex bridge is disabled.", ephemeral=True)
-            return
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        capture = await asyncio.to_thread(
-            core.capture_tmux_pane,
-            target_tmux_pane=bridge.target_tmux_pane,
-            lines=lines,
-        )
-        await interaction.followup.send(core.truncate_for_discord(capture), ephemeral=True)
 
 
 def main() -> None:

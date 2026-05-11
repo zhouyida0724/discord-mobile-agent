@@ -51,7 +51,6 @@ except Exception as exc:
     raise SystemExit(0)
 
 worker = data.get("codex_worker") or {}
-bridge = data.get("codex_bridge") or {}
 print("config=present token=<redacted>")
 print(f"proxy_url={data.get('proxy_url') or ''}")
 print(f"allowed_user_ids_count={len(data.get('allowed_user_ids') or [])}")
@@ -60,8 +59,6 @@ print(f"codex_worker.enabled={bool(worker.get('enabled'))}")
 print(f"codex_worker.codex_path={worker.get('codex_path') or ''}")
 print(f"codex_worker.cwd={worker.get('cwd') or ''}")
 print(f"codex_worker.run_dir={worker.get('run_dir') or ''}")
-print(f"codex_bridge.enabled={bool(bridge.get('enabled'))}")
-print(f"codex_bridge.dm_plain_text_to_codex={bool(bridge.get('dm_plain_text_to_codex'))}")
 PY
 
 for log in "$BOT_LOG" "$LAUNCHD_OUT" "$LAUNCHD_ERR"; do

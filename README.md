@@ -98,7 +98,6 @@ Optional fields:
 | `codex_worker.run_dir` | Where request logs and artifacts are stored. Keep it under this repo's ignored `var/` directory. |
 | `codex_commands.model_options` | Models shown by `!model`. |
 | `codex_commands.reasoning_options` | Reasoning efforts shown by `!model`. |
-| `codex_bridge` | Legacy tmux fallback. Leave disabled for the normal non-tmux worker path. |
 
 Codex setup values:
 
@@ -309,7 +308,6 @@ $EDITOR ~/.config/discord-mobile-agent/config.json
 | `codex_worker.run_dir` | 请求日志和产物目录，建议放在本仓库被忽略的 `var/` 下。 |
 | `codex_commands.model_options` | `!model` 菜单展示的模型列表。 |
 | `codex_commands.reasoning_options` | `!model` 菜单展示的思考深度列表。 |
-| `codex_bridge` | 旧 tmux fallback；普通非 tmux worker 路径保持 disabled。 |
 
 Codex 相关值这样获取：
 

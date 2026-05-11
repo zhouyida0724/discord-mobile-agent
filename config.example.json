@@ -4,7 +4,6 @@
   "proxy_url": "",
   "allowed_user_ids": [123456789012345678],
   "allowed_channel_ids": [123456789012345678],
-  "tmux_allowed_sessions": [],
   "codex_worker": {
     "enabled": true,
     "codex_path": "codex",
@@ -26,12 +25,6 @@
     "project_roots": ["/path/to/your/project"],
     "interaction_state_path": "/path/to/discord-mobile-agent/var/interactions/pending_interactions.json",
     "profile_state_path": "/path/to/discord-mobile-agent/var/interactions/worker_profile.json"
-  },
-  "codex_bridge": {
-    "enabled": false,
-    "target_tmux_pane": "%0",
-    "dm_plain_text_to_codex": false,
-    "submit_key": "Enter"
   },
   "log_targets": [
     {
