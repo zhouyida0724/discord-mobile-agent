@@ -72,16 +72,47 @@ Real config lives outside the repo:
 ~/.config/discord-mobile-agent/config.json
 ```
 
-Start from `config.example.json`. Important fields:
+Start from `config.example.json`. The deployment check reads this file and
+fails if required fields are still placeholders.
 
-- `discord_token`: raw Discord bot token. Never commit it.
-- `allowed_user_ids`: Discord users allowed to control the bot.
-- `proxy_url`: optional HTTP proxy for Discord connectivity.
-- `codex_worker.codex_path`: `codex` or an absolute Codex CLI path.
-- `codex_worker.cwd`: default project directory for worker prompts.
-- `codex_worker.approval_policy`: keep `never` for this bot path.
-- `codex_commands.project_roots`: whitelist for `!projects`; Discord users
-  cannot enter arbitrary paths.
+Required fields:
+
+| Field | Required? | How to get it |
+| --- | --- | --- |
+| `discord_token` | Yes | Discord Developer Portal -> your application -> Bot -> Reset/Copy Token. Store the raw token only, never `Bot ...` or an Authorization header. |
+| `allowed_user_ids` | Yes | In Discord, enable Developer Mode, right-click your user, Copy User ID. DM use only checks this list. |
+| `codex_worker.codex_path` | Yes | Run `which codex`. For services, prefer the absolute path, for example `/opt/homebrew/bin/codex` or an nvm path. |
+| `codex_worker.cwd` | Yes | The default project directory. Run `pwd` inside the project you want Codex to work in. |
+| `codex_commands.project_roots` | Yes | A whitelist of directories available in `!projects`. Add only directories you trust Codex to work in. |
+
+Optional fields:
+
+| Field | Optional use |
+| --- | --- |
+| `guild_id` | Speeds up Discord slash-command registration for one server. DM text commands do not require it. |
+| `allowed_channel_ids` | Restricts server-channel use. DM use does not require it. |
+| `proxy_url` | HTTP proxy for Discord connectivity, for example `http://127.0.0.1:7890`. Leave empty if not needed. |
+| `codex_worker.model` | Default model override. Leave empty to use Codex CLI defaults; use `!model` for mobile switching. |
+| `codex_worker.sandbox` | Default sandbox, usually `workspace-write` or `read-only`. |
+| `codex_worker.timeout_seconds` | Maximum duration of one worker request. |
+| `codex_worker.run_dir` | Where request logs and artifacts are stored. Keep it under this repo's ignored `var/` directory. |
+| `codex_commands.model_options` | Models shown by `!model`. |
+| `codex_commands.reasoning_options` | Reasoning efforts shown by `!model`. |
+| `codex_bridge` | Legacy tmux fallback. Leave disabled for the normal non-tmux worker path. |
+
+Codex setup values:
+
+```sh
+codex --version       # confirm Codex CLI is installed
+codex login           # log in on this machine if needed
+which codex           # use this for codex_worker.codex_path
+pwd                   # run inside your project for codex_worker.cwd
+git rev-parse --show-toplevel  # useful project root for project_roots
+```
+
+Keep `codex_worker.approval_policy` as `never` for this bot path. `codex exec`
+does not support interactive approval prompts, so this bot uses preset modes
+instead of CLI-style approval popups.
 
 Minimal safe shape:
 
@@ -159,11 +190,22 @@ worker.
 
 ## Deploy On Another Machine
 
-Install Python 3.10+ and Codex CLI, then login to Codex on that machine. Set:
+Install Python 3.10+ and Codex CLI, then login to Codex on that machine:
+
+```sh
+codex login
+which codex
+codex --version
+```
+
+Set these machine-specific config fields:
 
 - `codex_worker.codex_path`
 - `codex_worker.cwd`
 - `codex_commands.project_roots`
+
+Use absolute paths for services because launchd/systemd may not load your
+interactive shell PATH.
 
 Run:
 
@@ -241,15 +283,47 @@ $EDITOR ~/.config/discord-mobile-agent/config.json
 ~/.config/discord-mobile-agent/config.json
 ```
 
-从 `config.example.json` 复制。重点字段：
+从 `config.example.json` 复制。`check-deploy.sh` 会读取这个文件，如果必填项
+仍是占位符会失败。
 
-- `discord_token`：Discord bot token，绝不要提交。
-- `allowed_user_ids`：允许控制 bot 的用户 ID。
-- `proxy_url`：可选 Discord 代理。
-- `codex_worker.codex_path`：`codex` 或 Codex CLI 绝对路径。
-- `codex_worker.cwd`：默认项目目录。
-- `codex_worker.approval_policy`：本 bot 路径保持 `never`。
-- `codex_commands.project_roots`：`!projects` 白名单，Discord 不能输入任意路径。
+必填字段：
+
+| 字段 | 是否必填 | 如何获得 |
+| --- | --- | --- |
+| `discord_token` | 是 | Discord Developer Portal -> application -> Bot -> Reset/Copy Token。只填原始 token，不要填 `Bot ...` 或 Authorization header。 |
+| `allowed_user_ids` | 是 | Discord 开启 Developer Mode，右键你的用户，Copy User ID。DM 使用只检查这个列表。 |
+| `codex_worker.codex_path` | 是 | 运行 `which codex`。作为系统服务运行时建议使用绝对路径。 |
+| `codex_worker.cwd` | 是 | 默认项目目录。在希望 Codex 工作的项目目录里运行 `pwd`。 |
+| `codex_commands.project_roots` | 是 | `!projects` 可切换目录白名单。只加入你信任 Codex 操作的目录。 |
+
+可选字段：
+
+| 字段 | 用途 |
+| --- | --- |
+| `guild_id` | 加快某个 Discord server 的 slash command 注册；DM 文本命令不需要。 |
+| `allowed_channel_ids` | 限制 server channel 使用；DM 使用不需要。 |
+| `proxy_url` | Discord 连接代理，例如 `http://127.0.0.1:7890`；不需要就留空。 |
+| `codex_worker.model` | 默认模型覆盖；留空使用 Codex 默认值，也可以用 `!model` 在手机上切换。 |
+| `codex_worker.sandbox` | 默认 sandbox，通常是 `workspace-write` 或 `read-only`。 |
+| `codex_worker.timeout_seconds` | 单次 worker 请求最大运行时间。 |
+| `codex_worker.run_dir` | 请求日志和产物目录，建议放在本仓库被忽略的 `var/` 下。 |
+| `codex_commands.model_options` | `!model` 菜单展示的模型列表。 |
+| `codex_commands.reasoning_options` | `!model` 菜单展示的思考深度列表。 |
+| `codex_bridge` | 旧 tmux fallback；普通非 tmux worker 路径保持 disabled。 |
+
+Codex 相关值这样获取：
+
+```sh
+codex --version       # 确认 Codex CLI 已安装
+codex login           # 如有需要，在这台机器登录 Codex
+which codex           # 填入 codex_worker.codex_path
+pwd                   # 在项目目录运行，填入 codex_worker.cwd
+git rev-parse --show-toplevel  # 可作为 project_roots 的项目根目录
+```
+
+本 bot 路径请保持 `codex_worker.approval_policy` 为 `never`。`codex exec`
+不支持交互式 approval prompt，所以这里使用 `!mode` / `!permissions`
+预设，而不是 CLI 那种运行中弹窗审批。
 
 ## DM 命令
 
